@@ -1,0 +1,28 @@
+# NewsMail API — Cloudflare Worker (Hono + D1)
+#
+# BEFORE FIRST DEPLOY: create the D1 database and paste its real id below.
+#   npx wrangler d1 create newsmail-db
+# Then replace database_id, and run the schema:
+#   npm run db:setup
+#
+# Secrets are NEVER in this file. Set them with:
+#   npm run secret:jwt      # JWT_SECRET
+#   npm run secret:groq     # GROQ_API_KEY
+#   npm run secret:resend   # RESEND_API_KEY
+
+name = "newsmail-api"
+main = "src/index.js"
+compatibility_date = "2026-12-10"
+
+# Custom domain for the API. Wrangler creates the DNS record on deploy,
+# so api.newsmail.nevinbali.me points at this Worker automatically.
+# (If you prefer to manage DNS by hand, delete this block and add the
+#  CNAME yourself — see ../frontend-pages.md.)
+routes = [
+  { pattern = "api.newsmail.nevinbali.me", custom_domain = true },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "newsmail-db"
+database_id = "ab99f0c4-1f6f-41c0-9da2-a6921322a927"

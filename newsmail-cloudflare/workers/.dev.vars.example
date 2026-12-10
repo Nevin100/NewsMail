@@ -1,0 +1,6 @@
+# Local dev secrets for `wrangler dev`. Copy to `.dev.vars` and fill in.
+# NEVER commit .dev.vars. Production secrets go via `wrangler secret put`
+# (see ../README.md) — never in this file, never in chat.
+JWT_SECRET=
+GROQ_API_KEY=
+RESEND_API_KEY=
