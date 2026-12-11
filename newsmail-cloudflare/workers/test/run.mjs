@@ -20,13 +20,16 @@ const rssFixture = readFileSync(join(__dirname, "fixtures", "rss.xml"), "utf8");
 // ---- mocked fetch (Groq / Resend / RSS) ----
 const calls = { resend: [], groq: [] };
 let groqReply = "```html\n<h1>Hi</h1>\n```";
+let groqFinishReason = "stop";
 let resendShouldFail = false;
 
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.startsWith("https://api.groq.com")) {
     calls.groq.push(JSON.parse(init.body));
-    return Response.json({ choices: [{ message: { content: groqReply } }] });
+    return Response.json({
+      choices: [{ message: { content: groqReply }, finish_reason: groqFinishReason }],
+    });
   }
   if (u.startsWith("https://api.resend.com")) {
     calls.resend.push(JSON.parse(init.body));
@@ -450,7 +453,7 @@ test("generate-newsletter: no articles 404; with articles calls Groq and saves",
   assert.equal(calls.groq.length, 1);
   assert.equal(calls.groq[0].model, "openai/gpt-oss-120b");
   assert.equal(calls.groq[0].temperature, 0.4);
-  assert.equal(calls.groq[0].max_tokens, 2000);
+  assert.equal(calls.groq[0].max_tokens, 8000);
   assert.match(JSON.stringify(calls.groq[0].messages), /First Article/);
 
   const list = await app.request("/api/articles/total-newsletter-formats", {}, env);
@@ -478,6 +481,30 @@ test("generate-newsletter: empty Groq reply is a 500", async () => {
     assert.equal(res.status, 500);
   } finally {
     groqReply = "```html\n<h1>Hi</h1>\n```";
+  }
+});
+
+test("generate-newsletter: truncated Groq reply (finish_reason=length) is a 500 and saves nothing", async () => {
+  const env = makeEnv();
+  const admin = await seedAdmin(env);
+  const cookie = await loginCookie(env, admin.email, admin.password);
+  await app.request(
+    "/api/articles/scrape",
+    { ...json({ url: "https://example.com/blog" }), headers: { Cookie: cookie, "content-type": "application/json" } },
+    env,
+  );
+  groqFinishReason = "length";
+  try {
+    const res = await app.request(
+      "/api/admin/generate-newsletter",
+      { method: "POST", headers: { Cookie: cookie } },
+      env,
+    );
+    assert.equal(res.status, 500);
+    const list = await app.request("/api/articles/total-newsletter-formats", {}, env);
+    assert.equal((await list.json()).data.length, 0);
+  } finally {
+    groqFinishReason = "stop";
   }
 });
 
