@@ -23,7 +23,13 @@ export async function callGroqForHTML(env, prompt) {
         { role: "user", content: prompt },
       ],
       temperature: 0.4,
-      max_tokens: 2000,
+      // FIX 2026-12-10 (empty-newsletter bug): was 2000. A full 5-card
+      // newsletter (header + 5 inline-CSS cards + footer) needs ~3-5k
+      // output tokens, and gpt-oss-120b also spends output tokens on
+      // reasoning, so 2000 cut the HTML off mid-way — header rendered,
+      // no cards, no footer. Groq caps this model at 65,536 output
+      // tokens, so 8000 is safe headroom; cost is ~$0.006/newsletter.
+      max_tokens: 8000,
     }),
   });
 
@@ -34,7 +40,19 @@ export async function callGroqForHTML(env, prompt) {
   }
 
   const data = await response.json();
-  return data.choices[0].message.content;
+  const choice = data.choices?.[0];
+  // Never save/send a truncated newsletter again: if Groq stopped
+  // because it hit the token limit, fail here so generate-newsletter
+  // returns 500 and nothing is stored — instead of silently saving
+  // a header-only HTML that then gets emailed empty.
+  if (choice?.finish_reason === "length") {
+    console.error(
+      "Groq output truncated at token limit:",
+      JSON.stringify(data.usage ?? {}),
+    );
+    throw new Error("Groq output truncated at token limit");
+  }
+  return choice?.message?.content ?? "";
 }
 
 // Prompt builder — verbatim from the original generateNewsletter.js.
@@ -118,11 +136,14 @@ Each article must be inside a **card-style block** with:
 
 ---
 
-## ✨ MICRO-ANIMATIONS (INLINE CSS ALLOWED)
+## ✨ NO ANIMATIONS (EMAIL CLIENTS DO NOT SUPPORT THEM)
 
-Inside a <style> tag:
-- Add a **fade-in + slide-up animation** for article cards on load
-- Keep it subtle and classy (no aggressive motion)
+- Do NOT use CSS animations, transitions, @keyframes, opacity: 0, or any
+  hidden-then-revealed effect. Gmail, Outlook and most mail apps strip
+  animations, so anything that starts invisible STAYS invisible and the
+  mail looks empty even though the text is in the HTML.
+- Every card, title and button must be fully visible in the raw HTML with
+  no animation dependency. A plain style tag for static styling is fine.
 
 ---
 
@@ -142,7 +163,7 @@ At the bottom of the newsletter:
 - Center aligned footer
 - Light background or divider line on top
 - Text (small, muted gray):
-
+  
   **“NewsMail — Created with ❤️ by Nevin Bali”**
 
 - Optional line below:
